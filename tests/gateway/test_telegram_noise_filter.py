@@ -255,6 +255,18 @@ def test_chat_gateways_drop_interrupt_sentinel(platform):
     assert _sanitize_gateway_final_response("local", sentinel) == sentinel
 
 
+def test_gateway_suppresses_internal_compression_fallback_status():
+    """Compression fallback notices are internal recovery details, not chat messages."""
+    message = (
+        "⚠ Compression summary failed: Codex auxiliary Responses stream exceeded "
+        "120.0s total timeout. Inserted a fallback context marker."
+    )
+
+    assert _prepare_gateway_status_message(Platform.DISCORD, "warn", message) is None
+    assert _prepare_gateway_status_message(Platform.TELEGRAM, "warn", message) is None
+    assert _prepare_gateway_status_message("local", "warn", message) == message
+
+
 def test_telegram_status_sanitizes_raw_provider_security_errors():
     """Provider policy/security bodies should be replaced before chat delivery."""
     raw = (

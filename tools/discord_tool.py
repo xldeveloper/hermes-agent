@@ -152,6 +152,66 @@ def _channel_type_name(type_id: int) -> str:
     return _CHANNEL_TYPE_NAMES.get(type_id, f"unknown({type_id})")
 
 
+def _summarize_embed(embed: Dict[str, Any]) -> Dict[str, Any]:
+    """Return the text-bearing parts of a Discord embed."""
+    summary: Dict[str, Any] = {}
+    for key in ("type", "title", "description", "url", "timestamp"):
+        if embed.get(key):
+            summary[key] = embed.get(key)
+
+    author = embed.get("author") or {}
+    if author:
+        summary["author"] = {
+            k: author.get(k)
+            for k in ("name", "url")
+            if author.get(k)
+        }
+
+    footer = embed.get("footer") or {}
+    if footer.get("text"):
+        summary["footer"] = footer.get("text")
+
+    fields = []
+    for field in embed.get("fields", []) or []:
+        fields.append({
+            "name": field.get("name", ""),
+            "value": field.get("value", ""),
+            "inline": field.get("inline", False),
+        })
+    if fields:
+        summary["fields"] = fields
+
+    return summary
+
+
+def _summarize_message_snapshot(snapshot: Dict[str, Any]) -> Dict[str, Any]:
+    """Return text/details from a Discord forwarded-message snapshot."""
+    # Discord's message snapshot object wraps the partial message under
+    # ``message``. Keep a fallback to the snapshot itself so tests and future
+    # API shape changes still surface useful text instead of an empty object.
+    nested_message = snapshot.get("message")
+    message: Dict[str, Any] = nested_message if isinstance(nested_message, dict) else snapshot
+    author = message.get("author", {}) or {}
+    return {
+        "id": message.get("id"),
+        "type": message.get("type"),
+        "content": message.get("content", ""),
+        "author": {
+            "id": author.get("id"),
+            "username": author.get("username"),
+            "display_name": author.get("global_name"),
+            "bot": author.get("bot", False),
+        } if author else None,
+        "timestamp": message.get("timestamp"),
+        "edited_timestamp": message.get("edited_timestamp"),
+        "embeds": [_summarize_embed(e) for e in message.get("embeds", []) or []],
+        "attachments": [
+            {"filename": a.get("filename"), "url": a.get("url"), "size": a.get("size")}
+            for a in message.get("attachments", []) or []
+        ],
+    }
+
+
 # ---------------------------------------------------------------------------
 # Capability detection (application intents)
 # ---------------------------------------------------------------------------
@@ -526,7 +586,7 @@ def _fetch_messages(
     result = []
     for msg in messages:
         author = msg.get("author", {})
-        result.append({
+        entry = {
             "id": msg["id"],
             "content": msg.get("content", ""),
             "author": {
@@ -546,7 +606,17 @@ def _fetch_messages(
                 for r in msg.get("reactions", [])
             ] if msg.get("reactions") else [],
             "pinned": msg.get("pinned", False),
-        })
+        }
+        if msg.get("embeds"):
+            entry["embeds"] = [_summarize_embed(e) for e in msg.get("embeds", []) or []]
+        if msg.get("message_snapshots"):
+            entry["forwarded_messages"] = [
+                _summarize_message_snapshot(s)
+                for s in msg.get("message_snapshots", []) or []
+            ]
+        if isinstance(msg.get("referenced_message"), dict):
+            entry["referenced_message"] = _summarize_message_snapshot(msg["referenced_message"])
+        result.append(entry)
     return json.dumps({"messages": result, "count": len(result)})
 
 
