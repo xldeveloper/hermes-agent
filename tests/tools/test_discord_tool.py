@@ -393,6 +393,46 @@ class TestFetchMessages:
         assert call_params["before"] == "999"
         assert call_params["limit"] == "10"
 
+    @patch("tools.discord_tool._discord_request")
+    def test_fetch_messages_includes_forwarded_message_snapshots(self, mock_req, monkeypatch):
+        monkeypatch.setenv("DISCORD_BOT_TOKEN", "test-token")
+        mock_req.return_value = [
+            {
+                "id": "2001",
+                "content": "",
+                "author": {"id": "42", "username": "forwarder", "global_name": "Forwarder"},
+                "timestamp": "2024-01-02T12:00:00Z",
+                "attachments": [],
+                "message_snapshots": [
+                    {
+                        "message": {
+                            "id": "1001",
+                            "type": 0,
+                            "content": "Original compte-rendu text",
+                            "author": {"id": "99", "username": "maureen", "global_name": "Maureen"},
+                            "timestamp": "2024-01-01T12:00:00Z",
+                            "embeds": [
+                                {
+                                    "title": "Weekly COM",
+                                    "description": "Visible embed details",
+                                    "fields": [{"name": "Todo", "value": "Prepare Steam news"}],
+                                }
+                            ],
+                            "attachments": [{"filename": "brief.pdf", "url": "https://cdn/brief.pdf", "size": 123}],
+                        }
+                    }
+                ],
+                "pinned": False,
+            },
+        ]
+        result = json.loads(discord_core(action="fetch_messages", channel_id="11"))
+        forwarded = result["messages"][0]["forwarded_messages"][0]
+        assert forwarded["content"] == "Original compte-rendu text"
+        assert forwarded["author"]["username"] == "maureen"
+        assert forwarded["embeds"][0]["description"] == "Visible embed details"
+        assert forwarded["embeds"][0]["fields"][0]["value"] == "Prepare Steam news"
+        assert forwarded["attachments"][0]["filename"] == "brief.pdf"
+
 
 # ---------------------------------------------------------------------------
 # Action: list_pins
